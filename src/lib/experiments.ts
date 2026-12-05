@@ -19,6 +19,14 @@ export type Experiment = {
 
 export const EXPERIMENTS: Experiment[] = [
   {
+    slug: 'dontho',
+    title: 'Dontho',
+    summary: 'Budget’s water-drop mascot: drains as you spend, fills on payday. Nimby’s companion.',
+    date: '2026-12-05',
+    status: 'sketch',
+    tags: ['animation', 'svg'],
+  },
+  {
     slug: 'nimby',
     title: 'Nimby',
     summary: 'The matewere.dev cloud mascot rebuilt in code: every mood, size and theme, frame by frame.',
