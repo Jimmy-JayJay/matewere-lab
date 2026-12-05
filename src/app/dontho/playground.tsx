@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { DonthoFigure, DONTHO_DURATION, DONTHO_PALETTES, type DonthoMood, type DonthoPaletteName } from '@/dontho/dontho-figure'
-import { DonthoLive } from '@/dontho/dontho-live'
+import { askMotion, DonthoLive } from '@/dontho/dontho-live'
 
 const MOODS: { mood: DonthoMood; label: string; note: string }[] = [
   { mood: 'idle', label: 'Idle', note: 'Wobbles like water, blinks, watches the pointer.' },
@@ -32,6 +32,8 @@ export function Playground() {
   const [size, setSize] = useState(140)
   const [scrub, setScrub] = useState(0.4)
   const [scrubMood, setScrubMood] = useState<DonthoMood>('drip')
+  const [tilt, setTilt] = useState(true)
+  const [lean, setLean] = useState(0)
 
   const play = (m: DonthoMood) => {
     setMood(m)
@@ -52,7 +54,7 @@ export function Playground() {
     <div className="space-y-12">
       <section className="grid gap-8 md:grid-cols-[1fr_16rem]">
         <div className="flex min-h-80 items-center justify-center rounded-lg border" style={{ background: theme.bg }}>
-          <DonthoLive mood={mood} moodKey={key} level={level} size={size} palette={DONTHO_PALETTES[look]} />
+          <DonthoLive mood={mood} moodKey={key} level={level} size={size} palette={DONTHO_PALETTES[look]} tilt={tilt} />
         </div>
         <div className="space-y-6">
           <div>
@@ -95,6 +97,18 @@ export function Playground() {
             <span className={label}>Size {size}px</span>
             <input type="range" min={32} max={220} value={size} onChange={(e) => setSize(Number(e.target.value))} className="mt-2 w-full accent-[var(--primary)]" />
           </label>
+          <div>
+            <h2 className={label}>On a phone</h2>
+            <button
+              type="button"
+              className={`${button} mt-3`}
+              aria-pressed={tilt}
+              onClick={async () => setTilt(!tilt && (await askMotion()))}
+            >
+              Water follows the tilt
+            </button>
+            <p className="mt-3 text-sm text-muted-foreground">Turn the phone and the water stays level; shake it for a wobble.</p>
+          </div>
           <p className="text-sm text-muted-foreground">Click Dontho to wobble it. With reduced motion on, it holds still and keeps the mood&apos;s face.</p>
         </div>
       </section>
@@ -127,7 +141,7 @@ export function Playground() {
         </p>
         <div className="mt-4 grid gap-6 rounded-lg border bg-card p-6 md:grid-cols-[1fr_16rem]">
           <div className="flex items-center justify-center">
-            <DonthoFigure t={scrub} mood={scrubMood} moodStart={0} level={level} size={140} palette={DONTHO_PALETTES[look]} id="scrub" />
+            <DonthoFigure t={scrub} mood={scrubMood} moodStart={0} level={level} size={140} palette={DONTHO_PALETTES[look]} id="scrub" tilt={lean} />
           </div>
           <div className="space-y-4">
             <div className="flex flex-wrap gap-2">
@@ -148,6 +162,10 @@ export function Playground() {
                 onChange={(e) => setScrub(Number(e.target.value))}
                 className="mt-2 w-full accent-[var(--primary)]"
               />
+            </label>
+            <label className="block">
+              <span className={label}>Tilt {lean}°</span>
+              <input type="range" min={-35} max={35} value={lean} onChange={(e) => setLean(Number(e.target.value))} className="mt-2 w-full accent-[var(--primary)]" />
             </label>
           </div>
         </div>

@@ -4,6 +4,10 @@
 // while it is on screen, and holds still under prefers-reduced-motion. Eyes follow the pointer; a tap
 // wobbles it. Changing `mood` or `moodKey` restarts that mood from its first frame. A change of
 // `level` drains or fills the water smoothly over about a second instead of jumping.
+//
+// With `tilt`, the water follows the phone: its surface stays level with the ground as the phone turns,
+// lagging on a spring so it sloshes, and a shake wobbles Dontho. Android gives the motion readings
+// freely; an iPhone asks first (askMotion, from a tap).
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { DonthoFigure, type DonthoMood, type DonthoPalette } from './dontho-figure'
@@ -17,19 +21,50 @@ type Props = {
   palette?: DonthoPalette
   followPointer?: boolean
   tapToWobble?: boolean
+  // The water follows the phone's tilt, and a shake wobbles it.
+  tilt?: boolean
   className?: string
 }
 
 type Target = { mood: DonthoMood; key: string }
 
-export function DonthoLive({ mood = 'idle', moodKey = 0, level = 1, size = 96, palette, followPointer = true, tapToWobble = true, className }: Props) {
+type MotionPermission = { requestPermission?: () => Promise<'granted' | 'denied'> }
+
+/** Asks for the motion readings where the browser wants a tap first (iPhone). True when allowed. */
+export async function askMotion(): Promise<boolean> {
+  if (typeof window === 'undefined' || !('DeviceMotionEvent' in window)) return false
+  const ask = (DeviceMotionEvent as unknown as MotionPermission).requestPermission
+  if (typeof ask !== 'function') return true
+  try {
+    return (await ask()) === 'granted'
+  } catch {
+    return false
+  }
+}
+
+// The phone's roll in the screen's own plane, in degrees (clockwise positive), from where gravity
+// points. Null when the phone lies nearly flat and the reading means little.
+function roll(e: DeviceMotionEvent): number | null {
+  const g = e.accelerationIncludingGravity
+  if (!g || g.x == null || g.y == null) return null
+  if (Math.hypot(g.x, g.y) < 2.5) return null
+  const turned = window.screen.orientation?.angle ?? 0
+  const a = (Math.atan2(-g.x, g.y) * 180) / Math.PI - turned
+  return ((a + 540) % 360) - 180
+}
+
+export function DonthoLive({ mood = 'idle', moodKey = 0, level = 1, size = 96, palette, followPointer = true, tapToWobble = true, tilt = false, className }: Props) {
   const id = useId().replace(/:/g, '')
   const ref = useRef<HTMLDivElement>(null)
   const target = useRef<Target>({ mood, key: `${mood}:${moodKey}` })
+  // The mood the props ask for, to go back to after a wobble.
+  const asked = useRef<Target>({ mood, key: `${mood}:${moodKey}` })
   const active = useRef<Target & { at: number }>({ mood, key: `${mood}:${moodKey}`, at: 0 })
   const levelTarget = useRef(level)
   const shown = useRef(level)
-  const [frame, setFrame] = useState({ t: 0, mood, moodStart: 0, level })
+  // The water's lean: where gravity says it should be, and where the spring has it now.
+  const lean = useRef({ target: 0, angle: 0, speed: 0 })
+  const [frame, setFrame] = useState({ t: 0, mood, moodStart: 0, level, lean: 0, splash: 0 })
   const [visible, setVisible] = useState(false)
   const [still, setStill] = useState(false)
   const [hover, setHover] = useState(false)
@@ -37,6 +72,7 @@ export function DonthoLive({ mood = 'idle', moodKey = 0, level = 1, size = 96, p
 
   useEffect(() => {
     target.current = { mood, key: `${mood}:${moodKey}` }
+    asked.current = target.current
   }, [mood, moodKey])
 
   useEffect(() => {
@@ -65,9 +101,14 @@ export function DonthoLive({ mood = 'idle', moodKey = 0, level = 1, size = 96, p
       const t = (performance.now() - origin) / 1000
       if (active.current.key !== target.current.key) active.current = { ...target.current, at: t }
       // Ease the water toward its target: most of the way in about a second.
-      shown.current += (levelTarget.current - shown.current) * (1 - Math.exp(-3 * (t - last)))
+      const dt = Math.min(0.05, t - last)
+      shown.current += (levelTarget.current - shown.current) * (1 - Math.exp(-3 * dt))
+      // An under-damped spring: the water overshoots a little and settles, as water does.
+      const l = lean.current
+      l.speed += (70 * (l.target - l.angle) - 7 * l.speed) * dt
+      l.angle += l.speed * dt
       last = t
-      setFrame({ t, mood: active.current.mood, moodStart: active.current.at, level: shown.current })
+      setFrame({ t, mood: active.current.mood, moodStart: active.current.at, level: shown.current, lean: l.angle, splash: Math.min(3, Math.abs(l.speed) / 40) })
       raf = requestAnimationFrame(tick)
     }
     raf = requestAnimationFrame(tick)
@@ -91,14 +132,39 @@ export function DonthoLive({ mood = 'idle', moodKey = 0, level = 1, size = 96, p
     return () => window.removeEventListener('pointermove', onMove)
   }, [followPointer, still])
 
-  const wobble = () => {
-    // Never cut a drip or a hop short; the held moods (worried, proud) resume after the wobble.
+  // Never cut a drip or a hop short; a held mood (worried, proud) resumes after the wobble.
+  const boing = () => {
     const playing = active.current.mood
-    if (!tapToWobble || playing === 'drip' || playing === 'joy') return
+    if (playing === 'drip' || playing === 'joy') return
     target.current = { mood: 'boing', key: `tap:${performance.now()}` }
     setTimeout(() => {
-      if (target.current.mood === 'boing') target.current = { mood, key: `${mood}:${moodKey}:after` }
+      if (target.current.mood === 'boing') target.current = { ...asked.current, key: `${asked.current.key}:after` }
     }, 900)
+  }
+
+  useEffect(() => {
+    if (!tilt || still) {
+      lean.current.target = 0
+      return
+    }
+    let lastShake = 0
+    const onMotion = (e: DeviceMotionEvent) => {
+      const r = roll(e)
+      // The surface keeps level with the ground, so on screen it leans against the phone's roll.
+      if (r !== null) lean.current.target = Math.max(-35, Math.min(35, r))
+      const a = e.acceleration
+      const jolt = a && a.x != null && a.y != null && a.z != null ? Math.hypot(a.x, a.y, a.z) : 0
+      if (jolt > 15 && performance.now() - lastShake > 1200) {
+        lastShake = performance.now()
+        boing()
+      }
+    }
+    window.addEventListener('devicemotion', onMotion)
+    return () => window.removeEventListener('devicemotion', onMotion)
+  }, [tilt, still])
+
+  const wobble = () => {
+    if (tapToWobble) boing()
   }
 
   return (
@@ -122,6 +188,8 @@ export function DonthoLive({ mood = 'idle', moodKey = 0, level = 1, size = 96, p
         size={size}
         palette={palette}
         id={id}
+        tilt={still ? 0 : -frame.lean}
+        splash={still ? 0 : frame.splash}
       />
     </div>
   )

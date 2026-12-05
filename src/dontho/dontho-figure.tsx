@@ -60,6 +60,8 @@ export type DonthoFigureProps = {
   level?: number // water inside, 0 to 1
   look?: { x: number; y: number } // where the eyes point, each -1 to 1
   hover?: boolean // pointer over Dontho: eyes widen
+  tilt?: number // degrees the water surface leans, from the phone's tilt; 0 is level
+  splash?: number // extra slosh, 0 to about 3, from how fast the tilt is changing
   still?: boolean // reduced motion: hold a calm pose, keep the mood's face
   size?: number // rendered width in px
   palette?: DonthoPalette
@@ -243,14 +245,17 @@ function surfaceAt(level: number) {
   return SURFACE[i] + (SURFACE[Math.min(100, i + 1)] - SURFACE[i]) * (level * 100 - i)
 }
 
-// The water inside: a gently moving surface at the level, filled down past the base.
-function waterPath(level: number, t: number, slosh: number, still: boolean) {
+// The water inside: a gently moving surface at the level, filled down past the base. `tilt` (degrees)
+// turns the surface about the middle, so the water stays level with the ground when the phone tilts.
+function waterPath(level: number, t: number, slosh: number, still: boolean, tilt: number) {
+  if (level <= 0) return ''
   const surface = surfaceAt(clamp(level))
   const amp = still ? 0 : 1.1 * slosh
+  const slope = Math.tan((clamp(tilt, -35, 35) * Math.PI) / 180)
   const pts: string[] = []
   for (let x = 12; x <= 88; x += 4) {
-    const y = surface + amp * Math.sin(x / 8 + t * 2.4) + 0.4 * amp * Math.sin(x / 3.5 - t * 3.1)
-    pts.push(`${x} ${y.toFixed(2)}`)
+    const y = surface + (x - 50) * slope + amp * Math.sin(x / 8 + t * 2.4) + 0.4 * amp * Math.sin(x / 3.5 - t * 3.1)
+    pts.push(`${x} ${Math.min(111, y).toFixed(2)}`)
   }
   return `M${pts.join(' L')} L88 112 L12 112 Z`
 }
@@ -289,6 +294,8 @@ export function DonthoFigure({
   level = 1,
   look = { x: 0, y: 0 },
   hover = false,
+  tilt = 0,
+  splash = 0,
   still = false,
   size = 96,
   palette = DONTHO_PALETTE_CSS,
@@ -335,7 +342,7 @@ export function DonthoFigure({
       <g transform={body}>
         <path d={BODY} fill={palette.empty} />
         <g clipPath={`url(#${clip})`}>
-          <path d={waterPath(level, t, p.slosh, still)} fill={palette.water} />
+          <path d={waterPath(level, t, p.slosh + splash, still, tilt)} fill={palette.water} />
         </g>
         {palette.shine && <path d="M33 58 q2 -10 9 -18" fill="none" stroke={palette.shine} strokeWidth={3.5} strokeLinecap="round" opacity={0.5} />}
         {palette.line && <path d={BODY} fill="none" stroke={palette.line} strokeOpacity={0.8} strokeWidth={2.5} strokeLinejoin="round" />}
