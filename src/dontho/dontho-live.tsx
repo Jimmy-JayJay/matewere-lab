@@ -30,9 +30,10 @@ type Target = { mood: DonthoMood; key: string }
 
 type MotionPermission = { requestPermission?: () => Promise<'granted' | 'denied'> }
 
-/** Asks for the motion readings where the browser wants a tap first (iPhone). True when allowed. */
+/** Asks for the motion readings where the browser wants a tap first (iPhone). False only when asked and
+ * refused; a browser with no motion readings at all is not refused, it simply never sends any. */
 export async function askMotion(): Promise<boolean> {
-  if (typeof window === 'undefined' || !('DeviceMotionEvent' in window)) return false
+  if (typeof window === 'undefined' || !('DeviceMotionEvent' in window)) return true
   const ask = (DeviceMotionEvent as unknown as MotionPermission).requestPermission
   if (typeof ask !== 'function') return true
   try {
