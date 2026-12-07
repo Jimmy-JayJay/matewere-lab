@@ -15,6 +15,7 @@ export type DonthoMood =
   | 'boing' // a tap: jelly wobble
   | 'worried' // spending faster than the daily amount: sways, sweats, worried mouth
   | 'proud' // a no-spend day: eyes smiling shut, a slow sway, a twinkle
+  | 'low' // little left this cycle: slumped, eyes down, a frown, a sigh and now and then a tear
 
 export type DonthoPalette = {
   empty: string // the drop above the water line
@@ -51,7 +52,7 @@ export const DONTHO_PALETTE_CSS: DonthoPalette = {
 }
 
 // How long each one-shot mood plays before Dontho settles back to idle (seconds). 0 means it holds.
-export const DONTHO_DURATION: Record<DonthoMood, number> = { idle: 0, drip: 1.4, joy: 1.6, boing: 0.9, worried: 0, proud: 0 }
+export const DONTHO_DURATION: Record<DonthoMood, number> = { idle: 0, drip: 1.4, joy: 1.6, boing: 0.9, worried: 0, proud: 0, low: 0 }
 
 export type DonthoFigureProps = {
   t: number // seconds since start (any monotonic clock)
@@ -100,8 +101,8 @@ type Pose = {
   skew: number // degrees; the tip sways while the base stays put
   sx: number
   sy: number
-  mouth: 'smile' | 'grin' | 'worried' | 'o'
-  eyes: 'open' | 'happy'
+  mouth: 'smile' | 'grin' | 'worried' | 'o' | 'sad'
+  eyes: 'open' | 'happy' | 'low'
   eyeLift: number
   slosh: number // how much the water surface moves
   drip: { y: number; opacity: number } | null
@@ -109,6 +110,7 @@ type Pose = {
   sparkle: number // 0..1 progress, -1 for none
   sweat: number // 0..1 progress, -1 for none
   twinkle: number // 0..1 progress, -1 for none
+  tear: number // 0..1 progress, -1 for none
 }
 
 function pose(p: Required<Pick<DonthoFigureProps, 't' | 'mood' | 'moodStart' | 'hover' | 'still'>>): Pose {
@@ -133,9 +135,11 @@ function pose(p: Required<Pick<DonthoFigureProps, 't' | 'mood' | 'moodStart' | '
     sparkle: -1,
     sweat: -1,
     twinkle: -1,
+    tear: -1,
   }
 
   if (still) {
+    if (mood === 'low') return { ...base, eyes: 'low', mouth: 'sad', sy: 0.95, sx: 1.03 }
     if (mood === 'worried') return { ...base, mouth: 'worried' }
     if (mood === 'proud') return { ...base, eyes: 'happy', mouth: 'grin' }
     if (mood === 'joy') return { ...base, eyes: 'happy', mouth: 'grin' }
@@ -208,6 +212,25 @@ function pose(p: Required<Pick<DonthoFigureProps, 't' | 'mood' | 'moodStart' | '
         mouth: 'grin',
         slosh: 0.6,
         twinkle: k < 0.35 ? k / 0.35 : -1,
+      }
+    }
+    case 'low': {
+      // Gloomy: slumped lower and wider, barely swaying; every 5.5 s a slow sigh (a lift, then a deeper
+      // sag), and every 9 s a tear runs down from the left eye.
+      const k = ((u / 5.5) % 1 + 1) % 1
+      const sigh = 0.03 * bump(k, 0, 0.3) - 0.035 * bump(k, 0.3, 0.75)
+      const tk = ((u / 9) % 1 + 1) % 1
+      const breath = Math.sin((TAU * t) / 4.4)
+      return {
+        ...base,
+        y: -0.5 * breath,
+        skew: 1.2 * Math.sin((TAU * t) / 5.2),
+        sy: 0.95 + 0.012 * breath + sigh,
+        sx: 1.03 - 0.008 * breath - 0.6 * sigh,
+        eyes: 'low',
+        mouth: 'sad',
+        slosh: 0.35,
+        tear: tk > 0.3 && tk < 0.75 ? between(tk, 0.3, 0.75) : -1,
       }
     }
     default:
@@ -304,10 +327,13 @@ export function DonthoFigure({
 }: DonthoFigureProps) {
   const p = pose({ t, mood, moodStart, hover, still })
   const worried = mood === 'worried' && !still
-  const lookX = worried ? 1.8 * Math.sin((TAU * t) / 4.2) : 2 * clamp(look.x, -1, 1)
-  const lookY = worried ? 0.8 * Math.sin((TAU * t) / 2.9) : 1.5 * clamp(look.y, -1, 1)
+  // Low looks down at the floor, whatever the pointer does.
+  const low = p.eyes === 'low'
+  const lookX = worried ? 1.8 * Math.sin((TAU * t) / 4.2) : low ? 0.5 * clamp(look.x, -1, 1) : 2 * clamp(look.x, -1, 1)
+  const lookY = worried ? 0.8 * Math.sin((TAU * t) / 2.9) : low ? 2 : 1.5 * clamp(look.y, -1, 1)
   const blink = still || p.eyes === 'happy' ? 0 : blinkAmount(t)
-  const eyeRy = r3((4.8 + p.eyeLift) * (1 - 0.9 * blink))
+  // Low eyes are heavy, half shut.
+  const eyeRy = r3((low ? 3 : 4.8 + p.eyeLift) * (1 - 0.9 * blink))
   const clip = `${id}-body`
 
   // Squash, stretch and sway pivot on the base, so the drop reads as sitting on something.
@@ -359,9 +385,13 @@ export function DonthoFigure({
           </g>
         )}
         {worried && <path d="M35 64 l8 -2.5 M65 64 l-8 -2.5" stroke={palette.face} strokeWidth={2} strokeLinecap="round" opacity={0.7} />}
-        <circle cx="33" cy="82" r="3.6" fill={palette.cheek} opacity={p.eyes === 'happy' ? 0.7 : 0.5} />
-        <circle cx="67" cy="82" r="3.6" fill={palette.cheek} opacity={p.eyes === 'happy' ? 0.7 : 0.5} />
+        {/* Low: brows sloping down and out, the sad way. */}
+        {low && <path d="M33.5 66.5 l9 -4 M66.5 66.5 l-9 -4" stroke={palette.face} strokeWidth={2.2} strokeLinecap="round" opacity={0.8} />}
+        {/* No rosy cheeks when low: the colour drains. */}
+        <circle cx="33" cy="82" r="3.6" fill={palette.cheek} opacity={p.eyes === 'happy' ? 0.7 : low ? 0.15 : 0.5} />
+        <circle cx="67" cy="82" r="3.6" fill={palette.cheek} opacity={p.eyes === 'happy' ? 0.7 : low ? 0.15 : 0.5} />
         <Mouth kind={p.mouth} color={palette.face} />
+        {p.tear >= 0 && <Bead x={38} y={80 + 13 * ease(p.tear)} r={1.9} color={palette.drop} opacity={r3(bump(p.tear, 0, 1) * 0.85)} />}
       </g>
 
       {p.sweat >= 0 && (
@@ -378,6 +408,8 @@ function Mouth({ kind, color }: { kind: Pose['mouth']; color: string }) {
       return <path d="M43.5 81.5 q6.5 8 13 0 z" fill={color} stroke={color} strokeWidth={1.6} strokeLinejoin="round" />
     case 'worried':
       return <path d="M45 86 q5 -4 10 0" {...stroke} />
+    case 'sad':
+      return <path d="M43 89 q7 -6.5 14 0" {...stroke} />
     case 'o':
       return <ellipse cx="50" cy="84" rx="2.6" ry="3.1" {...stroke} strokeWidth={2.2} />
     default:

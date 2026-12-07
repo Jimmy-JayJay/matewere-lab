@@ -11,6 +11,7 @@ const MOODS: { mood: DonthoMood; label: string; note: string }[] = [
   { mood: 'boing', label: 'Boing', note: 'A tap or click: a jelly wobble.' },
   { mood: 'worried', label: 'Worried', note: 'Spending faster than the daily amount: sways and sweats.' },
   { mood: 'proud', label: 'Proud', note: 'A no-spend day: eyes smiling shut, a slow sway, a twinkle.' },
+  { mood: 'low', label: 'Low', note: 'Little left this cycle: slumped, eyes down, a frown, a sigh, a tear.' },
 ]
 
 const LOOKS: { name: DonthoPaletteName; label: string; bg: string; ink: string }[] = [

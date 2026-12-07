@@ -133,7 +133,7 @@ export function DonthoLive({ mood = 'idle', moodKey = 0, level = 1, size = 96, p
     return () => window.removeEventListener('pointermove', onMove)
   }, [followPointer, still])
 
-  // Never cut a drip or a hop short; a held mood (worried, proud) resumes after the wobble.
+  // Never cut a drip or a hop short; a held mood (worried, low, proud) resumes after the wobble.
   const boing = () => {
     const playing = active.current.mood
     if (playing === 'drip' || playing === 'joy') return
